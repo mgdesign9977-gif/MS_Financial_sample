@@ -1,0 +1,6 @@
+{
+  "name": "SheetLens Studio",
+  "description": "Live-updating Looker Studio-style financial analytics dashboard connected to Google Sheets and Google Drive.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
