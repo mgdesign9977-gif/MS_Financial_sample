@@ -1,17 +1,60 @@
-import React from 'react';
-import { RefreshCw, Table2, BarChart3, ShieldCheck } from 'lucide-react';
+import React, { useState } from 'react';
+import {
+  RefreshCw,
+  Table2,
+  BarChart3,
+  ShieldCheck,
+  Link2,
+  ArrowRight,
+  FileSpreadsheet,
+} from 'lucide-react';
 
 interface SignedOutConnectProps {
   onSignIn: () => void;
   isSigningIn: boolean;
   notice: string | null;
+  onOpenPublicSheet?: (url: string) => Promise<void>;
+  onOpenAttachedSample?: () => Promise<void>;
 }
 
 export const SignedOutConnect: React.FC<SignedOutConnectProps> = ({
   onSignIn,
   isSigningIn,
   notice,
+  onOpenPublicSheet,
+  onOpenAttachedSample,
 }) => {
+  const [publicUrl, setPublicUrl] = useState('');
+  const [publicError, setPublicError] = useState<string | null>(null);
+  const [isLoadingPublic, setIsLoadingPublic] = useState(false);
+
+  const handlePublicSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onOpenPublicSheet || !publicUrl.trim()) return;
+    setPublicError(null);
+    setIsLoadingPublic(true);
+    try {
+      await onOpenPublicSheet(publicUrl);
+    } catch (err: any) {
+      setPublicError(err?.message || 'Unable to load that Google Sheet link.');
+    } finally {
+      setIsLoadingPublic(false);
+    }
+  };
+
+  const handleSampleClick = async () => {
+    if (!onOpenAttachedSample) return;
+    setPublicError(null);
+    setIsLoadingPublic(true);
+    try {
+      await onOpenAttachedSample();
+    } catch (err: any) {
+      setPublicError(err?.message || 'Unable to load attached Financial_Sample.');
+    } finally {
+      setIsLoadingPublic(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex flex-col">
       <header className="border-b border-slate-200 bg-white px-6 lg:px-10 h-16 flex items-center justify-between gap-8">
@@ -24,7 +67,7 @@ export const SignedOutConnect: React.FC<SignedOutConnectProps> = ({
       </header>
 
       <main className="flex-1 flex items-center justify-center px-6 py-12">
-        <div className="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+        <div className="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
           <div className="lg:col-span-7 space-y-6">
             <div className="space-y-3">
               <p className="text-xs font-semibold tracking-wide text-blue-700">
@@ -93,12 +136,61 @@ export const SignedOutConnect: React.FC<SignedOutConnectProps> = ({
               </button>
             </div>
 
-            <div className="pt-2 flex items-center gap-2 text-xs text-slate-500">
+            <div className="flex items-center gap-2 text-xs text-slate-500">
               <ShieldCheck className="w-4 h-4 text-slate-400 shrink-0" />
               <span>
                 Read-only access to Google Sheets and Google Drive spreadsheets
               </span>
             </div>
+
+            {(onOpenPublicSheet || onOpenAttachedSample) && (
+              <div className="pt-5 border-t border-slate-200 space-y-3">
+                <p className="text-xs font-semibold text-slate-700">
+                  Or load a public Google Sheet link / attached CSV directly
+                </p>
+                {publicError && (
+                  <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2">
+                    {publicError}
+                  </p>
+                )}
+                {onOpenPublicSheet && (
+                  <form
+                    onSubmit={handlePublicSubmit}
+                    className="flex flex-col sm:flex-row gap-2"
+                  >
+                    <div className="relative flex-1">
+                      <Link2 className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={publicUrl}
+                        onChange={(e) => setPublicUrl(e.target.value)}
+                        placeholder="Paste public Google Sheet URL (Anyone with link)..."
+                        className="w-full h-9 pl-8 pr-3 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-blue-600"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={isLoadingPublic || !publicUrl.trim()}
+                      className="h-9 px-3.5 bg-slate-900 hover:bg-slate-800 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-medium rounded-lg inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0"
+                    >
+                      <span>{isLoadingPublic ? 'Loading...' : 'Load Link'}</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </form>
+                )}
+                {onOpenAttachedSample && (
+                  <button
+                    type="button"
+                    onClick={handleSampleClick}
+                    disabled={isLoadingPublic}
+                    className="h-9 px-3.5 bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-medium rounded-lg inline-flex items-center gap-2"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>Open Attached Financial_Sample CSV</span>
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-6 space-y-5">

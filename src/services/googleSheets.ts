@@ -224,8 +224,33 @@ export async function getDriveCsvRows(
   return parseCsvText(text);
 }
 
+export async function fetchPublicGoogleSheetCsv(
+  spreadsheetId: string,
+  gid?: number
+): Promise<string[][]> {
+  const gidParam = gid !== undefined ? `&gid=${gid}` : '';
+  const url = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(
+    spreadsheetId
+  )}/gviz/tq?tqx=out:csv${gidParam}&_t=${Date.now()}`;
+  const res = await fetch(url, { cache: 'no-store' });
+  if (!res.ok) {
+    throw new Error(
+      `Unable to read public Google Sheet (${res.status}). Make sure link sharing is set to "Anyone with the link" or sign in with Google.`
+    );
+  }
+  const text = await res.text();
+  if (text.trim().startsWith('<!DOCTYPE') || text.trim().startsWith('<html')) {
+    throw new Error(
+      'This Google Sheet is private. Please sign in with Google or set sharing to "Anyone with the link can view".'
+    );
+  }
+  return parseCsvText(text);
+}
+
 export async function fetchAttachedSampleRows(): Promise<string[][]> {
-  const res = await fetch('/assets/aistudio/Financial_Sample_94b01f77', {
+  const base = import.meta.env.BASE_URL || './';
+  const normalizedBase = base.endsWith('/') ? base : `${base}/`;
+  const res = await fetch(`${normalizedBase}assets/aistudio/Financial_Sample_94b01f77`, {
     cache: 'no-store',
   });
   if (!res.ok) {

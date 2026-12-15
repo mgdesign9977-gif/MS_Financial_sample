@@ -28,6 +28,7 @@ import {
   getSpreadsheetMetadata,
   getSheetValues,
   getDriveCsvRows,
+  fetchPublicGoogleSheetCsv,
   fetchAttachedSampleRows,
   WorkspaceApiError,
 } from './services/googleSheets';
@@ -57,8 +58,9 @@ type ReportPage = 'overview' | 'products' | 'geography' | 'explorer';
 type SyncIntervalSec = 3 | 10 | 30 | 0; // 0 = manual only
 
 interface ConnectedSource {
-  kind: 'google_sheet' | 'drive_csv' | 'attached_sample';
+  kind: 'google_sheet' | 'drive_csv' | 'public_sheet' | 'attached_sample';
   id: string;
+  gid?: number;
   name: string;
   webViewLink?: string;
   spreadsheetMeta?: SpreadsheetMetadata;
@@ -261,12 +263,46 @@ export default function App() {
       });
       setFilters(INITIAL_FILTERS);
       applyParsedDataset(parsed, false);
+      setNeedsAuth(false);
     } catch (err: any) {
       setDataError(err?.message || 'Unable to load attached Financial_Sample CSV.');
     } finally {
       setIsLoadingData(false);
     }
   }, [applyParsedDataset]);
+
+  const connectPublicSheet = useCallback(
+    async (rawUrl: string) => {
+      const parsedRef = extractSpreadsheetOrFileId(rawUrl);
+      if (!parsedRef) {
+        throw new Error(
+          'Please paste a valid Google Sheets URL (e.g. https://docs.google.com/spreadsheets/d/...).'
+        );
+      }
+      setIsLoadingData(true);
+      setDataError(null);
+      try {
+        const grid = await fetchPublicGoogleSheetCsv(
+          parsedRef.fileId,
+          parsedRef.gid
+        );
+        const parsed = parseSheetGrid(grid);
+        setSource({
+          kind: 'public_sheet',
+          id: parsedRef.fileId,
+          gid: parsedRef.gid,
+          name: `Public Sheet (${parsedRef.fileId.slice(0, 8)}...)`,
+          webViewLink: `https://docs.google.com/spreadsheets/d/${parsedRef.fileId}/edit`,
+        });
+        setFilters(INITIAL_FILTERS);
+        applyParsedDataset(parsed, false);
+        setNeedsAuth(false);
+      } finally {
+        setIsLoadingData(false);
+      }
+    },
+    [applyParsedDataset]
+  );
 
   const switchSheetTab = async (newTabTitle: string) => {
     if (!token || !source || source.kind !== 'google_sheet') return;
@@ -304,6 +340,26 @@ export default function App() {
       if (currentSource.kind === 'attached_sample') {
         if (!isBackground) {
           await loadAttachedSample();
+        }
+        return;
+      }
+
+      if (currentSource.kind === 'public_sheet') {
+        if (!isBackground) setIsSyncing(true);
+        try {
+          const grid = await fetchPublicGoogleSheetCsv(
+            currentSource.id,
+            currentSource.gid
+          );
+          const parsed = parseSheetGrid(grid);
+          applyParsedDataset(parsed, isBackground);
+          setDataError(null);
+        } catch (err: any) {
+          if (!isBackground) {
+            setDataError(err?.message || 'Sync failed.');
+          }
+        } finally {
+          if (!isBackground) setIsSyncing(false);
         }
         return;
       }
@@ -358,7 +414,8 @@ export default function App() {
 
   // Automatic polling + tab-focus instant sync
   useEffect(() => {
-    if (!token || !source || source.kind === 'attached_sample') return;
+    if (!source || source.kind === 'attached_sample') return;
+    if (source.kind !== 'public_sheet' && !token) return;
     if (syncIntervalSec === 0) return;
 
     const timer = window.setInterval(() => {
@@ -431,11 +488,18 @@ export default function App() {
         setNeedsAuth(false);
       }
     } catch (err: any) {
-      setAuthNotice(
-        err?.message?.includes('popup')
-          ? 'Sign-in pop-up was closed or blocked. Please allow pop-ups and try again.'
-          : 'Could not complete Google Sign-In. Please try again.'
-      );
+      const code = err?.code || '';
+      if (code === 'auth/unauthorized-domain') {
+        setAuthNotice(
+          `Add "${window.location.hostname}" to Firebase Authentication -> Settings -> Authorized domains to enable Google Sign-In on this host, or load a public sheet link / attached CSV below.`
+        );
+      } else {
+        setAuthNotice(
+          err?.message?.includes('popup')
+            ? 'Sign-in pop-up was closed or blocked. Please allow pop-ups and try again.'
+            : 'Could not complete Google Sign-In. Please try again.'
+        );
+      }
     } finally {
       setIsLoggingIn(false);
     }
@@ -492,12 +556,14 @@ export default function App() {
     );
   }
 
-  if (needsAuth || !token) {
+  if (needsAuth) {
     return (
       <SignedOutConnect
         onSignIn={handleLogin}
         isSigningIn={isLoggingIn}
         notice={authNotice}
+        onOpenPublicSheet={connectPublicSheet}
+        onOpenAttachedSample={loadAttachedSample}
       />
     );
   }
@@ -548,14 +614,25 @@ export default function App() {
 
         {/* Zone 3: 1 primary action */}
         <div className="flex items-center gap-3 shrink-0">
-          <button
-            type="button"
-            onClick={() => setIsSourceModalOpen(true)}
-            className="h-9 px-4 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-2"
-          >
-            <Database className="w-3.5 h-3.5" />
-            <span>{source ? 'Change Sheet' : 'Connect Sheet'}</span>
-          </button>
+          {token ? (
+            <button
+              type="button"
+              onClick={() => setIsSourceModalOpen(true)}
+              className="h-9 px-4 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-2"
+            >
+              <Database className="w-3.5 h-3.5" />
+              <span>{source ? 'Change Sheet' : 'Connect Sheet'}</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={handleLogin}
+              disabled={isLoggingIn}
+              className="h-9 px-4 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0"
+            >
+              {isLoggingIn ? 'Connecting...' : 'Sign in with Google'}
+            </button>
+          )}
         </div>
       </header>
 
@@ -1379,16 +1456,18 @@ export default function App() {
         )}
       </main>
 
-      <SourceModal
-        isOpen={isSourceModalOpen}
-        onClose={() => setIsSourceModalOpen(false)}
-        token={token}
-        onSelectLinkOrId={(id, gid) => connectGoogleFile(id, gid)}
-        onLoadAttachedSample={loadAttachedSample}
-        onAuthExpired={handleAuthExpired}
-        activeSourceId={source?.id}
-        canClose={true}
-      />
+      {token && (
+        <SourceModal
+          isOpen={isSourceModalOpen}
+          onClose={() => setIsSourceModalOpen(false)}
+          token={token}
+          onSelectLinkOrId={(id, gid) => connectGoogleFile(id, gid)}
+          onLoadAttachedSample={loadAttachedSample}
+          onAuthExpired={handleAuthExpired}
+          activeSourceId={source?.id}
+          canClose={true}
+        />
+      )}
     </div>
   );
 }
